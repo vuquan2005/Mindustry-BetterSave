@@ -4,8 +4,8 @@
 	"description": "A Mindustry mod, featuring enhanced saving function and simpler cloud save function",
 	"subtitle": "Enhanced saving function and simpler cloud save function",
 	"author": "MTS",
-	"version": "0.7.4",
+	"version": "0.7.5",
 	"hidden": true,
 	"minGameVersion": 146,
-	"repo": "oMTSo/Mindustry-BetterSave"
+	"repo": "vuquan2005/Mindustry-BetterSave"
 }
