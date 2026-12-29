@@ -32,16 +32,16 @@ It is adapted from SaveMaster. Cloud sync is "overwrite sync": upload overwrites
 
 After opening `Settings -> Saves`:
 
-| Entry | What it does |
-| --- | --- |
-| Quick Save | Back up the current save directly, no name prompt |
-| Quick Load | Overwrite the current save with the latest backup |
-| Upload / Download | Cloud sync shortcuts |
-| Saves Manager | View, restore, edit and delete local backups |
-| Cloud Save Options | Configure GitHub / Gitee and cloud sync |
-| Players | Manage and switch local player profiles |
-| Settings | Max saves, auto save |
-| About | Version and info |
+| Entry              | What it does                                      |
+| ------------------ | ------------------------------------------------- |
+| Quick Save         | Back up the current save directly, no name prompt |
+| Quick Load         | Overwrite the current save with the latest backup |
+| Upload / Download  | Cloud sync shortcuts                              |
+| Saves Manager      | View, restore, edit and delete local backups      |
+| Cloud Save Options | Configure GitHub / Gitee and cloud sync           |
+| Players            | Manage and switch local player profiles           |
+| Settings           | Max saves, auto save                              |
+| About              | Version and info                                  |
 
 For the first run: click "Quick Save" to make a local backup, then configure cloud sync and click "Test".
 

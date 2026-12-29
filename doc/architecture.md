@@ -1,28 +1,28 @@
-# BetterSave Architecture
+# Kiến trúc BetterSave
 
-本文面向项目维护者和后续接手者，说明 BetterSave 的功能范围、模块职责、运行时流程、云同步协议和维护注意事项。
+Tài liệu này dành cho người bảo trì và người tiếp quản dự án. Nội dung bao gồm phạm vi chức năng, trách nhiệm của từng mô-đun, luồng chạy, giao thức đồng bộ đám mây và các lưu ý khi bảo trì.
 
-## 项目定位
+## Phạm vi dự án
 
-BetterSave 是一个 Mindustry 脚本模组，运行在 Mindustry 的 JavaScript/Rhino 环境中，通过 Arc/Mindustry API 操作游戏存档、设置、UI、HTTP 和文件系统。
+BetterSave là mod dạng script chạy trong môi trường JavaScript/Rhino của Mindustry. Mod dùng API của Arc và Mindustry để thao tác với bản lưu, cài đặt, UI, HTTP và hệ thống tệp.
 
-核心目标：
+Các mục tiêu chính
 
-- 在游戏内创建、恢复、编辑和删除本地 `.smsf` 存档备份，并提供快速存档 / 快速读档。
-- 管理多个本地玩家档案，并在不同档案间切换。
-- 使用 GitHub 或 Gitee 仓库作为云存档后端。
-- 云同步保持“覆盖式同步”语义：上传是本地覆盖云端，下载是云端覆盖本地。
-- 传输层使用文件 hash 做增量传输，减少手机等慢设备上的重复上传和下载。
-- 在 UI 中提供测试、上传、下载、清空云端、取消和进度显示。
-- 提供最大存档数（自动清理最旧备份）和自动保存设置。
-- 上传 / 下载前检查本地 / 云端时间与游戏版本。
+- Tạo, khôi phục, chỉnh sửa và xóa bản sao lưu `.smsf` cục bộ ngay trong game. Hỗ trợ lưu nhanh và tải nhanh.
+- Quản lý nhiều hồ sơ người chơi trên thiết bị và chuyển đổi giữa các hồ sơ.
+- Dùng kho GitHub hoặc Gitee làm nơi lưu trữ đám mây.
+- Đồng bộ theo cơ chế ghi đè. Tải lên dùng dữ liệu trên thiết bị ghi đè dữ liệu đám mây. Tải xuống làm theo chiều ngược lại.
+- Dùng mã băm để truyền tăng dần, giảm việc tải lên và tải xuống lặp lại trên các thiết bị xử lý chậm như điện thoại.
+- Cung cấp thao tác kiểm tra, tải lên, tải xuống, xóa dữ liệu đám mây, hủy và xem tiến độ qua UI.
+- Cho phép giới hạn số bản sao lưu để tự dọn các bản cũ nhất và đặt thời gian tự lưu.
+- Kiểm tra thời điểm của bản lưu cục bộ và đám mây, cùng phiên bản game, trước khi tải lên hoặc tải xuống.
 
-当前不做自动合并，也不做逐文件冲突合并。多设备同时修改时，由用户根据提示选择上传覆盖云端或下载覆盖本地。
+Mod không tự hợp nhất dữ liệu hoặc xử lý xung đột theo từng tệp. Khi nhiều thiết bị cùng sửa dữ liệu, người dùng chọn tải lên để ghi đè đám mây hay tải xuống để ghi đè thiết bị dựa trên thông báo.
 
-## 顶层结构
+## Cấu trúc thư mục cấp cao nhất
 
 ```text
-<mod 仓库根>/
+<Thư mục gốc của kho mã nguồn mod>/
   mod.json
   icon.png
   sprites/
@@ -39,75 +39,73 @@ BetterSave 是一个 Mindustry 脚本模组，运行在 Mindustry 的 JavaScript
     cloud/
     ui/
     debug/
-  README.md / AGENTS.md / doc/   (开发文档，不影响加载)
+  README.md / AGENTS.md / doc/   (Tài liệu phát triển, không ảnh hưởng đến việc nạp mod)
 ```
 
-脚本入口是 `scripts/main.js`。Mindustry 加载模组后，`main.js` 注册 UI，初始化存档与云同步配置，并在启动和战役退出时根据配置触发云端检查或上传提示。
+`scripts/main.js` là điểm vào của script. Khi Mindustry nạp mod, `main.js` đăng ký UI và khởi tạo cấu hình sao lưu cũng như đồng bộ. Lúc khởi động và lúc thoát chiến dịch, mod căn cứ vào cấu hình để kiểm tra đám mây hoặc hỏi có tải lên hay không.
 
-## 运行时数据目录
+## Thư mục dữ liệu khi chạy
 
-路径集中在 `scripts/store/paths.js` 中定义。
+Các đường dẫn được định nghĩa tập trung trong `scripts/store/paths.js`.
 
 ```text
-Vars.saveDirectory                         Mindustry 原始存档目录
-Vars.saveDirectory/../maps                 Mindustry 地图目录
-Vars.saveDirectory/../schematics           Mindustry 蓝图目录
-Vars.saveDirectory/../betterSave           BetterSave 数据根目录
-Vars.saveDirectory/../betterSave/config    BetterSave 配置
-Vars.saveDirectory/../betterSave/saves     本地 .smsf 备份
-Vars.saveDirectory/../betterSave/players   多玩家档案
-Vars.saveDirectory/../betterSave/tmp       临时文件
+Vars.saveDirectory                         Thư mục bản lưu gốc của Mindustry
+Vars.saveDirectory/../maps                 Thư mục bản đồ Mindustry
+Vars.saveDirectory/../schematics           Thư mục sơ đồ Mindustry
+Vars.saveDirectory/../betterSave           Thư mục gốc dữ liệu BetterSave
+Vars.saveDirectory/../betterSave/config    Cấu hình BetterSave
+Vars.saveDirectory/../betterSave/saves     Bản sao lưu .smsf trên thiết bị
+Vars.saveDirectory/../betterSave/players   Hồ sơ người chơi
+Vars.saveDirectory/../betterSave/tmp       Tệp tạm
 ```
 
-重要配置文件：
+Các tệp cấu hình quan trọng
 
 ```text
-betterSave/config/cloudsave.json   云同步配置，包含云存档 token，只能保留在本地
-betterSave/config/sync.json        本地同步元数据
-betterSave/config/editor.json      地图编辑器临时文件清理状态
-betterSave/config/player.json      多玩家档案状态
-betterSave/config/options.json     模组选项：最大存档数、自动保存间隔
+betterSave/config/cloudsave.json   Cấu hình đồng bộ chứa token, chỉ được lưu trên thiết bị
+betterSave/config/sync.json        Siêu dữ liệu đồng bộ cục bộ
+betterSave/config/editor.json      Trạng thái dọn tệp tạm của trình chỉnh sửa bản đồ
+betterSave/config/player.json      Trạng thái hồ sơ người chơi
+betterSave/config/options.json     Tùy chọn mod gồm giới hạn bản sao lưu và khoảng thời gian tự lưu
 ```
 
-`cloudsave.json`、`sync.json`、`editor.json` 不参与云端同步。`cloudsave.json` 包含 token，绝不能上传到云端仓库。
+`cloudsave.json`, `sync.json` và `editor.json` không tham gia đồng bộ đám mây. Tuyệt đối không tải `cloudsave.json` lên kho đám mây vì tệp này chứa token.
 
-## 启动流程
+## Luồng khởi động
 
-`main.js` 在 `ClientLoadEvent` 后延迟执行初始化：
+Sau `ClientLoadEvent`, `main.js` đợi một lúc rồi khởi tạo.
 
-1. 调用 `editor.removeFiles()` 清理上次编辑残留临时文件。
-2. 注册设置菜单 UI：`ui.register()`；注册调试入口：`debug.register()`。
-3. 初始化本地备份模块：`save.init()`，并按选项启动自动保存：`save.applyAutoSave()`。
-4. 注册战役退出监听：
-   - 退出战役后清理编辑器临时文件。
-   - 初始化云配置。
-   - 如果云存档启用且不是联机客户端，后台检查同步状态；只有本地有更新时才提示上传（一致或仅云端更新时不弹窗）。
-5. 启动 `control.listen()`，监听战役退出。
-6. 初始化云配置。
-7. 如果云存档启用且不是联机客户端，后台检查同步状态；只有云端更新时才弹下载提示（一致或仅本地更新时不弹窗）。
+1. Gọi `editor.removeFiles()` để dọn tệp tạm còn sót từ lần chỉnh sửa trước.
+2. Gọi `ui.register()` để đăng ký UI trong menu cài đặt và gọi `debug.register()` để đăng ký mục gỡ lỗi.
+3. Khởi tạo mô-đun sao lưu cục bộ bằng `save.init()`. Gọi `save.applyAutoSave()` để bật tự lưu theo tùy chọn.
+4. Đăng ký xử lý sự kiện thoát chiến dịch.
+   - Dọn tệp tạm của trình chỉnh sửa khi thoát chiến dịch.
+   - Khởi tạo cấu hình đám mây.
+   - Nếu lưu trữ đám mây đã bật và game không chạy ở chế độ máy khách nhiều người chơi, kiểm tra trạng thái đồng bộ trong luồng nền. Chỉ hỏi có tải lên hay không nếu thiết bị có cập nhật. Nếu hai bản đã đồng bộ hoặc chỉ đám mây có cập nhật, bỏ qua hộp thoại.
+5. Bật `control.listen()` để theo dõi lúc thoát chiến dịch.
+6. Khởi tạo cấu hình đám mây.
+7. Nếu lưu trữ đám mây đã bật và game không chạy ở chế độ máy khách nhiều người chơi, kiểm tra trạng thái đồng bộ trong luồng nền. Chỉ hỏi có tải xuống hay không nếu đám mây có cập nhật. Nếu hai bản đã đồng bộ hoặc chỉ thiết bị có cập nhật, bỏ qua hộp thoại.
 
-耗时任务不能直接阻塞主线程。云端 HTTP、远端 blob 读取、本地扫描、hash 计算都应在后台线程执行；UI、关闭地图、本地替换后的重载必须回到主线程。
+Chạy các tác vụ tốn thời gian trong luồng nền để tránh chặn luồng chính. Những tác vụ này gồm yêu cầu HTTP tới đám mây, đọc blob từ xa, quét tệp cục bộ và tính mã băm. Thao tác UI, đóng bản đồ và nạp lại sau khi thay dữ liệu cục bộ phải thực hiện trên luồng chính.
 
-## 模块职责
+## Trách nhiệm của từng mô-đun
 
 ### `main.js`
 
-模组入口。
+Điểm vào của mod.
 
-职责：
-
-- 打印版本信息。
-- 注册 UI。
-- 初始化存档和云同步。
-- 处理启动时云端更新检查。
-- 处理战役退出后的上传提示。
-- 为启动/退出触发的上传下载提供加载界面、取消和进度显示。
+- In thông tin phiên bản.
+- Đăng ký UI.
+- Khởi tạo sao lưu và đồng bộ đám mây.
+- Kiểm tra cập nhật đám mây khi khởi động.
+- Xử lý câu hỏi tải lên sau khi thoát chiến dịch.
+- Cung cấp màn hình tải, nút Hủy và tiến độ cho thao tác tải lên hoặc tải xuống khi khởi động hay thoát chiến dịch.
 
 ### `cloud/sync.js`
 
-云同步对外入口和编排层。
+Điểm vào công khai và tầng điều phối đồng bộ đám mây.
 
-对外 API：
+API công khai
 
 ```js
 cloud.uploadSavesAsync({ force, cancelToken, onProgress }, onSuccess, onError, onConflict);
@@ -120,20 +118,18 @@ cloud.createCancelToken();
 cloud.isCancelled(e);
 ```
 
-职责：
-
-- 读取云同步配置。
-- 执行冲突检查。
-- 在线程之间切换：后台执行网络/文件任务，主线程执行 UI 回调和本地替换。
-- 编排上传、下载、清空云端、测试和状态检查。
-- 生成和传递取消令牌。
-- 生成和转发上传/下载进度。
+- Đọc cấu hình đồng bộ.
+- Kiểm tra xung đột.
+- Chạy tác vụ mạng và tệp trong luồng nền, chạy callback UI và thay thế tệp cục bộ trên luồng chính.
+- Điều phối tải lên, tải xuống, xóa dữ liệu đám mây, kiểm tra kết nối và kiểm tra trạng thái.
+- Tạo và truyền token hủy.
+- Tính và chuyển tiếp tiến độ tải lên, tải xuống.
 
 ### `cloud/config.js`
 
-云同步配置读写。
+Đọc và ghi cấu hình đồng bộ đám mây.
 
-配置字段：
+Các trường cấu hình
 
 ```js
 {
@@ -147,46 +143,42 @@ cloud.isCancelled(e);
 }
 ```
 
-`provider` 目前支持 `github` 和 `gitee`，由 `cloud/sync.js` 分发到对应 Git API provider。
+`provider` hiện hỗ trợ `github` và `gitee`. `cloud/sync.js` dùng trường này để chọn phần triển khai Git API tương ứng.
 
 ### `cloud/snapshot.js`
 
-本地同步快照层。
+Tầng tạo ảnh chụp dữ liệu đồng bộ cục bộ.
 
-职责：
+- Quét các thư mục đồng bộ cục bộ `config/`, `saves/` và `players/`.
+- Bỏ qua các tệp riêng của thiết bị `config/cloudsave.json`, `config/sync.json` và `config/editor.json` khi tải lên, kiểm tra thời điểm cập nhật cục bộ và ghi tệp tải xuống.
+- Mặc định đồng bộ `config/options.json`. Khi tắt `syncSettings`, tệp chỉ còn trên thiết bị. Nếu đám mây không có `config/options.json`, giữ tệp cục bộ khi tải xuống để bảo toàn cài đặt.
+- Lọc `../bettersave/config/cloudsave.json` còn sót từ các phiên bản cũ khỏi hồ sơ người chơi `.smsf` trước khi tải lên.
+- Tính SHA-256 của tệp.
+- Tạo danh mục tệp phiên bản 2 cho `meta/sync.json`.
+- Đọc danh mục tệp thực tế trên thiết bị để xác định tệp nào cần tải trong chế độ tăng dần.
+- Giữ `config/cloudsave.json` khi thay thế dữ liệu cục bộ bằng dữ liệu tải xuống.
+- Dựa vào danh mục từ xa để xóa tệp đồng bộ cục bộ đã biến mất khỏi đám mây.
 
-- 扫描本地同步目录：`config/`、`saves/`、`players/`。
-- 跳过设备本地文件：`config/cloudsave.json`、`config/sync.json`、`config/editor.json`（上传、本地更新时间判断和下载写入都跳过）。
-- `config/options.json` 默认参与同步；设置里关闭 `syncSettings` 后归入本地文件。远端没有 `config/options.json` 时，下载保留本地文件，避免清空本机设置。
-- 上传玩家 `.smsf` 前清洗历史残留的 `../bettersave/config/cloudsave.json`。
-- 计算文件 SHA-256。
-- 生成 `meta/sync.json` 的 version 2 manifest。
-- 读取本地实际文件 manifest，用于增量下载判断。
-- 下载替换本地时保留 `config/cloudsave.json`。
-- 按远端 manifest 删除本地已经不在云端的同步文件。
+Nguồn dữ liệu để tính mã băm phụ thuộc vào chiều đồng bộ.
 
-上传 hash 和下载判断 hash 的语义不同：
-
-- 上传 hash 基于“即将上传的数据”，玩家档案会先清洗 token。
-- 下载判断 hash 基于“本地实际文件”，用于避免强制下载时误保留已经被本地修改的文件。
+- Khi tải lên, tính từ dữ liệu sắp gửi. Với hồ sơ người chơi, loại bỏ token trước.
+- Khi tải xuống, tính từ tệp thực tế trên thiết bị để tránh giữ nhầm tệp đã bị sửa cục bộ trong lần tải xuống cưỡng bức.
 
 ### `cloud/gameVersion.js`
 
-游戏版本检查。
+Kiểm tra phiên bản game.
 
-职责：
+- Dùng `Packages.mindustry.core.Version.buildString()` để đọc phiên bản game hiện tại.
+- Lấy phiên bản của bản lưu đám mây từ `meta/sync.json` từ xa.
+- So sánh bằng phép so sánh bằng nghiêm ngặt. Nếu đám mây không ghi phiên bản, coi hai phiên bản không khớp.
 
-- 用 `Packages.mindustry.core.Version.buildString()` 读取当前游戏版本。
-- 从远端 `meta/sync.json` 取出云端存档版本。
-- 严格全等比较；云端缺失版本记录时视为不一致。
-
-上传 / 下载前由 `ui/cloudActions.js` 据此组合二次确认文案。
+`ui/cloudActions.js` dùng kết quả này để soạn nội dung xác nhận lần hai trước khi tải lên hoặc tải xuống.
 
 ### `cloud/providers/github.js`
 
-GitHub Git Data API 封装层。
+Lớp bọc GitHub Git Data API.
 
-使用的 GitHub API：
+Các API GitHub được dùng
 
 ```text
 GET  /repos/{owner}/{repo}
@@ -200,24 +192,22 @@ GET  /repos/{owner}/{repo}/git/trees/{sha}?recursive=1
 GET  /repos/{owner}/{repo}/git/blobs/{sha}
 ```
 
-职责：
+- Lấy HEAD, commit và tree của nhánh.
+- Tạo blob, tree và commit.
+- Dùng GraphQL `updateRef` để chuyển nhánh sang commit mới.
+- Đọc `meta/sync.json` từ xa.
+- Đọc tree từ xa và tải blob theo đường dẫn.
+- Khi tải lên, dùng lại `blobSha` sẵn có để tránh gọi `createBlob` cho tệp không đổi.
+- Khi tải xuống, chỉ đọc blob cần thiết và bỏ qua `meta/sync.json`.
+- Xử lý tree Git rỗng `4b825dc642cb6eb9a060e54bf8d69288fbee4904`.
 
-- 获取分支 HEAD、commit 和 tree。
-- 创建 blob、tree、commit。
-- 用 GraphQL `updateRef` 将分支切到新 commit。
-- 读取远端 `meta/sync.json`。
-- 读取远端 tree 和按路径下载 blob。
-- 上传时复用已有 `blobSha`，避免未变化文件重新 `createBlob`。
-- 下载时只读取需要的 blob，并跳过 `meta/sync.json`。
-- 处理 Git 空 tree：`4b825dc642cb6eb9a060e54bf8d69288fbee4904`。
-
-不要引入 `DELETE` 或 `PATCH` 作为核心同步依赖。Mindustry/Arc/Rhino 环境对这些请求方法兼容性较差。
+Tránh phụ thuộc vào `DELETE` hoặc `PATCH` trong phần đồng bộ chính vì những phương thức này có tính tương thích kém với Mindustry/Arc/Rhino.
 
 ### `cloud/providers/gitee.js`
 
-Gitee API 封装层。
+Lớp bọc API Gitee.
 
-使用的 Gitee API：
+Các API Gitee được dùng
 
 ```text
 GET  /v5/repos/{owner}/{repo}
@@ -228,82 +218,70 @@ GET  /v5/repos/{owner}/{repo}/git/blobs/{sha}
 POST /v5/repos/{owner}/{repo}/commits
 ```
 
-职责：
+- Kiểm tra có truy cập được kho và nhánh hay không.
+- Đọc tree, blob và `meta/sync.json` từ xa.
+- Khi tải xuống, đọc các blob cần thiết theo đường dẫn và bỏ qua `meta/sync.json`.
+- Khi tải lên, đọc tree từ xa và tạo các action `create`, `update` và `delete` cho đường dẫn đồng bộ.
+- Gửi thay đổi của nhiều tệp trong một lần gọi `POST /commits` để thực hiện đồng bộ ghi đè.
+- Tính `blobSha` cho dữ liệu cục bộ sắp tải lên theo quy tắc Git blob SHA. Ghi giá trị vào `meta/sync.json` để dùng lại khi đồng bộ tăng dần.
+- Khi xóa dữ liệu đám mây, chỉ xóa `config/`, `saves/`, `players/` và `meta/sync.json`. Giữ các tệp khác trong kho.
 
-- 测试仓库和分支是否可访问。
-- 读取远端 tree、blob 和 `meta/sync.json`。
-- 下载时按路径读取需要的 blob，并跳过 `meta/sync.json`。
-- 上传时读取远端 tree，对同步路径生成 `create`、`update`、`delete` actions。
-- 用一次 `POST /commits` 提交多文件变更，模拟覆盖式同步。
-- 按 Git blob SHA 规则为本地上传数据计算 `blobSha`，写入 `meta/sync.json`，供后续增量复用。
-- 清空云端时只删除 `config/`、`saves/`、`players/` 和 `meta/sync.json`，不会处理仓库中的其他文件。
-
-Gitee 没有使用 GitHub 的 `createBlob/createTree/updateRef` 流程，因此上传进度表示“准备提交的新增或变化数据文件数”。真正提交 commit 是一个整体 POST 请求，无法继续提供逐文件网络进度。
+Gitee gửi dữ liệu bằng một yêu cầu POST thay cho quy trình `createBlob/createTree/updateRef` của GitHub. Tiến độ tải lên đếm số tệp mới hoặc đã thay đổi được chuẩn bị đưa vào commit. Khi gửi commit, không thể báo tiến độ truyền từng tệp.
 
 ### `store/paths.js`
 
-路径定义与目录创建。
+Định nghĩa đường dẫn và tạo thư mục.
 
-职责：
-
-- 定义 BetterSave 和 Mindustry 相关目录。
-- 初始化目录（`init()` / `isInited()`）。
+- Định nghĩa các thư mục liên quan đến BetterSave và Mindustry.
+- Khởi tạo thư mục và kiểm tra đã khởi tạo hay chưa bằng `init()` và `isInited()`.
 
 ### `store/jsonStore.js`
 
-JSON 配置存储。
-
-职责：
-
-- 读写 `betterSave/config/*.json`。
+Đọc và ghi cấu hình JSON trong `betterSave/config/*.json`.
 
 ### `store/localSyncState.js`
 
-本地同步脏标记。
+Đánh dấu trạng thái đồng bộ cục bộ đã thay đổi.
 
-职责：
-
-- `markLocalChanged()`：记录本地同步内容发生增删改的时间点，供删除类变更的冲突检测使用。因为处于最底层，`archive/`、`player/`、`cloud/` 都可以依赖它。
+- `markLocalChanged()` ghi thời điểm thêm, xóa hoặc sửa dữ liệu đồng bộ cục bộ để phát hiện xung đột do thao tác xóa. Mô-đun thuộc tầng thấp nên `archive/`, `player/` và `cloud/` đều có thể dùng.
 
 ### `store/options.js`
 
-模组选项读写。
+Đọc và ghi tùy chọn mod.
 
-字段：
+Các trường
 
 ```js
 {
-  maxSaves: 20,          // 0 表示无限制
-  autoSaveMinutes: 0     // 0 表示关闭自动保存
+  maxSaves: 20,          // 0 nghĩa là không giới hạn
+  autoSaveMinutes: 0     // 0 nghĩa là tắt tự lưu
 }
 ```
 
-存取文件为 `betterSave/config/options.json`。`saveArchive` 的清理和自动保存都从这里读值。
+Tệp lưu tùy chọn là `betterSave/config/options.json`. `saveArchive` đọc các giá trị tại đây khi dọn bản sao lưu và tự lưu.
 
 ### `archive/saveArchive.js`
 
-`.smsf` 存档归档层。
+Tầng xử lý bản sao lưu `.smsf`.
 
-职责：
+- Sao lưu trạng thái game hiện tại.
+- Đọc, ghi, áp dụng và xóa bản sao lưu `.smsf`.
+- Khi khôi phục, đóng bản đồ hiện tại, dọn thư mục bản lưu gốc và sơ đồ, ghi các tệp trong bản sao lưu, khôi phục thiết lập chiến dịch rồi nạp lại trạng thái Mindustry.
+- `displayName(obj)` phân giải tên hiển thị. Tên trống dùng tên mặc định «Chưa đặt tên». `@bundleKey` được dịch theo ngôn ngữ hiện tại.
+- `pruneOldSaves()` xóa các bản sao lưu cũ nhất theo giới hạn.
+- `applyAutoSave()` dùng `Time.run` để lên lịch tự lưu định kỳ trên luồng chính theo tùy chọn.
 
-- 创建当前游戏状态备份。
-- 读取、写入、应用、删除 `.smsf`。
-- 恢复备份时关闭当前地图、清空原始存档和蓝图目录、写入归档内文件、恢复战役设置、重载 Mindustry 状态。
-- `displayName(obj)`：解析存档显示名（空名 -> 未命名，`@bundleKey` -> 按当前语言翻译）。
-- `pruneOldSaves()`：按最大存档数删除最旧备份。
-- `applyAutoSave()`：按选项用 `Time.run` 在主线程循环调度自动保存。
+Nội dung bản sao lưu
 
-备份内容包括：
-
-- `Vars.saveDirectory` 中的游戏存档文件。
-- `schematics/` 中的蓝图文件，归档路径为 `../schematics/...`。
-- `$setting` 特殊块，用于保存战役相关设置。
+- Tệp bản lưu game trong `Vars.saveDirectory`.
+- Tệp sơ đồ từ `schematics/`, lưu trong bản sao lưu dưới đường dẫn `../schematics/...`.
+- Khối đặc biệt `$setting` chứa thiết lập chiến dịch.
 
 ### `archive/smsf.js`
 
-SMSF 二进制格式读写。
+Đọc và ghi định dạng nhị phân SMSF.
 
-格式概要：
+Cấu trúc định dạng
 
 ```text
 magic: SMSF
@@ -317,265 +295,233 @@ files:
   data
 ```
 
-`readMeta()` 只读取元数据，不读取所有文件内容；`read()` 读取完整归档。
+`readMeta()` chỉ đọc siêu dữ liệu. `read()` đọc toàn bộ nội dung bản sao lưu.
 
 ### `archive/settingsArchive.js`
 
-战役相关 `Core.settings` 打包和恢复。
+Đóng gói và khôi phục các thiết lập chiến dịch trong `Core.settings`.
 
-职责：
-
-- 过滤与战役进度、科技树、区块信息、发射配置相关的 setting key。
-- 将 boolean、int、long、float、string、binary 类型序列化。
-- 恢复备份时先清理相关 key，再写入归档内 setting。
+- Lọc các khóa liên quan đến tiến độ chiến dịch, cây công nghệ, thông tin khu vực và cấu hình phóng.
+- Tuần tự hóa các kiểu boolean, int, long, float, string và binary.
+- Khi khôi phục bản sao lưu, xóa các khóa liên quan rồi ghi lại thiết lập từ bản sao lưu.
 
 ### `player/profiles.js`
 
-多玩家档案管理。
+Quản lý hồ sơ người chơi.
 
-职责：
-
-- 保存当前玩家状态。
-- 添加、重命名、切换、删除玩家档案。
-- 切换玩家时：
-  - 将当前游戏状态打包为 `.smsf` 并保存到 `betterSave/players`。
-  - 将 `betterSave/saves` 中的备份也打包进玩家档案。
-  - 清空当前 `betterSave/saves`。
-  - 应用目标玩家档案或重置为空状态。
-  - 更新 `player.json` 和 UI 中的当前玩家显示。
+- Lưu trạng thái của người chơi hiện tại.
+- Thêm, đổi tên, chuyển và xóa hồ sơ người chơi.
+- Khi chuyển người chơi, thực hiện các bước sau.
+  - Đóng gói trạng thái game hiện tại thành `.smsf` và lưu trong `betterSave/players`.
+  - Đưa các bản sao lưu trong `betterSave/saves` vào gói hồ sơ.
+  - Dọn hết `betterSave/saves` hiện tại.
+  - Áp dụng hồ sơ đích hoặc đặt về trạng thái trống.
+  - Cập nhật `player.json` và hồ sơ đang dùng trên UI.
 
 ### `game/control.js`
 
-Mindustry 运行状态控制工具。
+Tiện ích điều khiển trạng thái chạy của Mindustry.
 
-职责：
-
-- 判断是否在地图内。
-- 判断是否为联机客户端。
-- 保存当前地图。
-- 关闭当前地图。
-- 监听战役退出。
-- 重载存档、蓝图、科技树、星球区块信息和研究 UI。
+- Kiểm tra người chơi có đang ở trong bản đồ hay không.
+- Kiểm tra game có đang chạy ở chế độ máy khách nhiều người chơi hay không.
+- Lưu bản đồ hiện tại.
+- Đóng bản đồ hiện tại.
+- Theo dõi lúc thoát chiến dịch.
+- Nạp lại bản lưu, sơ đồ, cây công nghệ, thông tin khu vực trên hành tinh và UI nghiên cứu.
 
 ### `game/editor.js`
 
-地图编辑器桥接。
+Cầu nối với trình chỉnh sửa bản đồ.
 
-职责：
+- Ghi bản đồ từ bản lưu hiện tại hoặc bản sao lưu ra tệp tạm.
+- Mở bản đồ trong trình chỉnh sửa của Mindustry.
+- Thu lại dữ liệu bản đồ sau khi chỉnh sửa.
+- Ghi danh sách tệp tạm cần dọn vào `config/editor.json`.
+- Dọn tệp còn sót khi khởi động hoặc trước khi chỉnh sửa.
 
-- 将当前存档或备份中的地图临时写入文件。
-- 调用 Mindustry 地图编辑器编辑。
-- 编辑完成后回收地图数据。
-- 记录需要清理的临时文件到 `config/editor.json`。
-- 启动时或编辑前清理残留文件。
-
-`config/editor.json` 是临时清理状态，不应参与云同步，也不应作为本地同步更新判断依据。
+`config/editor.json` chỉ dùng để theo dõi dọn tệp tạm. Bỏ qua tệp này khi đồng bộ đám mây và phát hiện cập nhật cục bộ.
 
 ### `archive/map.js`
 
-地图文件名解析。
+Phân tích tên tệp bản đồ.
 
-职责：
-
-- 将 Mindustry 存档文件名解析成 UI 展示信息。
-- 支持战役区块、自定义地图和 backup 文件名。
-- 使用 `setting.read()` 读取自定义地图显示名。
+- Phân tích tên tệp bản lưu Mindustry thành thông tin hiển thị trên UI.
+- Hỗ trợ tên tệp của khu vực chiến dịch, bản đồ tùy chỉnh và bản sao lưu (`backup`).
+- Dùng `setting.read()` để đọc tên hiển thị của bản đồ tùy chỉnh.
 
 ### `platform/file.js`
 
-文件读写工具。
+Tiện ích đọc và ghi tệp.
 
-职责：
-
-- 读取 byte[]。
-- 写入 byte[]。
-- 建目录。
-- 删除文件。
-- 删除目录下文件。
-- 判断路径是否存在和是否目录。
+- Đọc mảng byte (`byte[]`).
+- Ghi mảng byte (`byte[]`).
+- Tạo thư mục.
+- Xóa tệp.
+- Xóa các tệp trong một thư mục.
+- Kiểm tra đường dẫn có tồn tại và có phải thư mục hay không.
 
 ### `platform/http.js`
 
-HTTP GET/POST 工具。
+Tiện ích HTTP GET/POST.
 
-职责：
+- Bọc các thao tác GET và POST của Arc HTTP.
+- Thử Arc HTTP trước khi gửi POST.
+- Dùng Java `URLConnection` để dự phòng nếu Arc POST trả mã trạng thái `0` hoặc ném lỗi.
+- Phương án dự phòng dùng reflection gọi qua lớp cha công khai, tránh lỗi truy cập mô-đun khi Rhino chạm tới lớp triển khai HTTPS nội bộ của JDK.
 
-- 封装 Arc HTTP GET/POST。
-- POST 先尝试 Arc HTTP。
-- 如果 Arc POST 返回状态码 `0` 或抛错，使用 Java `URLConnection` fallback。
-- fallback 通过公开父类反射调用方法，避免 Rhino 访问 JDK 内部 HTTPS 实现类导致模块访问错误。
-
-不要随意改回 `contentStream`。之前 GitHub POST 曾出现 `status 0`。
+Tránh đổi lại sang `contentStream`. Trước đây các yêu cầu POST tới GitHub từng trả về `status 0`.
 
 ### `platform/types.js`
 
-UTF-8 字符串与 Java byte[] 转换工具。
+Chuyển đổi chuỗi UTF-8 và mảng byte Java (`byte[]`).
 
 ### `platform/version.js`
 
-读取模组版本信息。
+Đọc thông tin phiên bản mod.
 
 ### `ui/register.js`
 
-UI 注册入口，也是唯一的对话框初始化入口。
+Điểm đăng ký UI và nơi duy nhất khởi tạo hộp thoại.
 
-职责：
-
-- 向 Mindustry 设置菜单添加 `存档` 分类。
-- 注册按钮（顺序）：快速存档 / 快速读档 / 上传 / 下载 / 存档管理 / 云存档选项 / 多玩家 / 设置 / 关于。
-- 初始化各对话框，并在星球 UI 打开时显示当前玩家提示。
+- Thêm mục Bản lưu vào menu cài đặt Mindustry.
+- Đăng ký các nút theo thứ tự Lưu nhanh / Tải nhanh / Tải lên / Tải xuống / Quản lý bản lưu / Cài đặt lưu trữ đám mây / Hồ sơ người chơi / Cài đặt / Giới thiệu.
+- Khởi tạo các hộp thoại và hiện hồ sơ đang dùng khi mở UI hành tinh.
 
 ### `ui/dialogs/main.js`
 
-存档管理对话框。
+Hộp thoại quản lý bản lưu.
 
-功能：
-
-- 显示当前存档入口。
-- 备份当前存档。
-- 恢复备份。
-- 编辑当前存档或备份中的地图。
-- 删除备份。
-- 云存档启用时显示上传和下载按钮。
+- Hiển thị mục bản lưu hiện tại.
+- Sao lưu bản lưu hiện tại.
+- Khôi phục bản sao lưu.
+- Chỉnh sửa bản đồ trong bản lưu hiện tại hoặc bản sao lưu.
+- Xóa bản sao lưu.
+- Hiện nút tải lên và tải xuống khi bật lưu trữ đám mây.
 
 ### `ui/dialogs/cloud.js`
 
-云存档设置对话框。
+Hộp thoại cài đặt lưu trữ đám mây.
 
-功能：
-
-- 编辑 token、owner、repo、branch。
-- 启用/禁用云存档。
-- 保存配置。
-- 按当前 provider 测试 GitHub/Gitee 连接并显示同步状态。
-- 上传、下载、清空云端。
-- 测试、上传、下载使用原生 `loadfrag` 取消按钮。
-- 上传和下载加载界面显示传输进度，例如 `正在上传到云存档 1/3`。
+- Sửa token, owner, repo và branch.
+- Bật hoặc tắt lưu trữ đám mây.
+- Lưu cấu hình.
+- Kiểm tra kết nối GitHub hoặc Gitee theo nhà cung cấp đang chọn và hiển thị trạng thái đồng bộ.
+- Tải lên, tải xuống và xóa dữ liệu đám mây.
+- Dùng nút Hủy có sẵn của `loadfrag` khi kiểm tra, tải lên hoặc tải xuống.
+- Hiện tiến độ truyền trên màn hình tải lên hoặc tải xuống, ví dụ `Đang tải bản lưu lên đám mây 1/3`.
 
 ### `ui/dialogs/player.js`
 
-多玩家档案管理对话框。
+Hộp thoại quản lý hồ sơ người chơi.
 
-功能：
-
-- 添加玩家。
-- 重命名当前或其他玩家。
-- 切换玩家。
-- 删除非当前玩家。
+- Thêm hồ sơ.
+- Đổi tên hồ sơ đang dùng hoặc hồ sơ khác.
+- Đổi hồ sơ.
+- Xóa hồ sơ không dùng hiện tại.
 
 ### `ui/dialogs/about.js`
 
-关于对话框。
-
-功能：
-
-- 显示图标、名称、版本和描述。
+Hộp thoại Giới thiệu, hiển thị biểu tượng, tên, phiên bản và mô tả.
 
 ### `ui/dialogs/options.js`
 
-模组设置对话框。
+Hộp thoại cài đặt mod.
 
-功能：
-
-- 最大存档数滑块（0–100，0 为无限制）。
-- 自动保存间隔滑块（0–90 分钟，0 为关闭）。
-- 关闭对话框时统一写盘并生效：`options.write(...)`、`save.pruneOldSaves()`、`save.applyAutoSave()`。
+- Thanh trượt số bản lưu tối đa có phạm vi 0–100. Giá trị 0 bỏ giới hạn.
+- Thanh trượt thời gian tự lưu có phạm vi 0–90 phút. Giá trị 0 tắt tự lưu.
+- Khi đóng hộp thoại, ghi tùy chọn và áp dụng ngay bằng `options.write(...)`, `save.pruneOldSaves()` và `save.applyAutoSave()`.
 
 ### `ui/cloudActions.js`
 
-云同步 UI 动作层。
+Tầng xử lý thao tác đồng bộ đám mây trên UI.
 
-职责：
+- Dùng chung cách hiển thị màn hình tải, nút Hủy và tiến độ qua `loadfrag`.
+- Cung cấp các thao tác `upload`, `download`, `clearCloud` và `test`.
+- Cung cấp `uploadButton` và `downloadButton` cho giao diện quản lý bản lưu và cài đặt đám mây dùng chung.
+- Cung cấp `checkConfigured` để kiểm tra cấu hình đám mây đã lưu có dùng được cho tải lên hoặc tải xuống hay không.
 
-- 统一 `loadfrag` 加载、取消和进度显示。
-- 提供 `upload` / `download` / `clearCloud` / `test` 动作。
-- 提供 `uploadButton` / `downloadButton`，供存档管理界面和云设置界面复用。
-- 提供 `checkConfigured`，校验已保存的云配置是否可用于上传/下载。
-
-云端上传/下载按钮不再住在云设置对话框里，而是由这个中立模块提供，消除了“存档管理对话框借用云设置对话框按钮”的反向耦合。
+Hai hộp thoại lấy nút tải lên và tải xuống từ mô-đun dùng chung này, giúp hộp thoại quản lý bản lưu không còn phụ thuộc vào hộp thoại cài đặt đám mây.
 
 ### `ui/components/*`
 
-通用 UI 组件：
+Các thành phần UI dùng chung
 
 ```text
-listView.js   带图标和操作按钮的列表对话框
-input.js      文本输入对话框
-icons.js      自定义图标加载
-table.js      Arc 底层按钮/表格构建辅助
-metrics.js    响应式尺寸计算
+listView.js   Hộp thoại danh sách có biểu tượng và nút thao tác
+input.js      Hộp thoại nhập văn bản
+icons.js      Nạp biểu tượng tùy chỉnh
+table.js      Tiện ích dựng nút và bảng bằng Arc
+metrics.js    Tính kích thước theo màn hình
 ```
 
 ### `debug/*`
 
-可一键关闭的调试工具。
+Công cụ gỡ lỗi có công tắc chung.
 
-- `debug/index.js`：`exports.enabled` 总开关，`register()` 在设置菜单加「调试」分类。
-- `debug/iconViewer.js`：把 `Icon.icons` 全量图标列成网格，点击打印名字。
+- `debug/index.js` cung cấp công tắc `exports.enabled`. `register()` thêm mục Gỡ lỗi vào menu cài đặt.
+- `debug/iconViewer.js` hiển thị toàn bộ `Icon.icons` dạng lưới và in tên biểu tượng khi bấm.
 
-## 本地存档、快速操作与设置
+## Bản lưu cục bộ, thao tác nhanh và cài đặt
 
-### 存档显示名
+### Tên bản lưu hiển thị
 
-`archive/saveArchive.js` 的 `displayName(obj)` 统一解析存档显示名：
+`displayName(obj)` trong `archive/saveArchive.js` phân giải tên hiển thị theo các quy tắc sau.
 
-- 空名 -> `saveMgr.untitled`（未命名）。
-- `@` 开头 -> 视为 bundle key，按当前语言翻译。
-- 其它 -> 原样返回。
+- Tên trống dùng `saveMgr.untitled` (Chưa đặt tên).
+- Tên bắt đầu bằng `@` là khóa bundle và được dịch theo ngôn ngữ hiện tại.
+- Các tên khác được trả về nguyên văn.
 
-默认名在文件里存的是 `@bundleKey`，显示时随游戏语言变化：
+Tên mặc định được lưu dưới dạng `@bundleKey` để khi hiển thị có thể đổi theo ngôn ngữ game.
 
-- 快速存档：`@saveMgr.name.quickSave`
-- 云存档本地备份：`@saveMgr.name.cloudSave`
-- 自动存档：`@saveMgr.name.autoSave`
+- Lưu nhanh dùng `@saveMgr.name.quickSave`.
+- Bản sao lưu cục bộ cho đồng bộ đám mây dùng `@saveMgr.name.cloudSave`.
+- Bản lưu tự động dùng `@saveMgr.name.autoSave`.
 
-存档管理列表和各确认框都走这个函数。
+Danh sách quản lý bản lưu và các hộp thoại xác nhận đều gọi hàm này.
 
-### 最大存档数
+### Số bản sao lưu tối đa
 
-`options.maxSaves` 默认 20，0 为无限制。`save.pruneOldSaves()` 按时间删除超出上限的最旧备份，在所有会向 `saves` 目录产生备份的路径上调用：
+`options.maxSaves` mặc định là 20. Giá trị 0 bỏ giới hạn. `save.pruneOldSaves()` xóa các bản sao lưu cũ nhất khi vượt giới hạn. Gọi hàm trên mọi luồng tạo bản sao lưu trong `saves`.
 
-- `writeToSavePath()`（快速存档 / 手动备份 / 自动保存 / 云上传前的本地备份）。
-- 云下载完成后（`cloud/sync.js`）。
-- 玩家切换恢复备份后（`player/profiles.js`）。
+- Trong `writeToSavePath()` khi lưu nhanh, sao lưu thủ công, tự lưu hoặc tạo bản sao lưu cục bộ trước khi tải lên đám mây.
+- Sau khi tải từ đám mây xong (`cloud/sync.js`).
+- Sau khi đổi người chơi và khôi phục bản sao lưu (`player/profiles.js`).
 
-`config/options.json` 默认参与云同步（可关），但远端 manifest 没有它时下载会保留本地文件，避免重置设置。
+`config/options.json` được đồng bộ theo mặc định và có thể tắt trong cài đặt. Nếu danh mục từ xa thiếu tệp, giữ tệp cục bộ khi tải xuống để bảo toàn cài đặt.
 
-### 自动保存
+### Tự động lưu
 
-`save.applyAutoSave()` 注册 `Events.run(Trigger.update, ...)`，用墙钟累计，间隔为 `options.autoSaveMinutes` 分钟（0 为关闭，默认关闭）；不在图内时顺延。不用 `Time.run`，因为 `Logic.reset()` 会 `Time.clear()` 清空所有延时任务。
+`save.applyAutoSave()` đăng ký `Events.run(Trigger.update, ...)` và dùng đồng hồ hệ thống để tính khoảng thời gian `options.autoSaveMinutes` phút. Giá trị mặc định là 0, tức tắt tự lưu. Khi ở ngoài bản đồ, dời thời điểm lưu tiếp theo. Tránh dùng `Time.run` vì `Logic.reset()` gọi `Time.clear()` và xóa tất cả tác vụ đã hẹn giờ.
 
-## 云同步语义
+## Cơ chế đồng bộ đám mây
 
-云同步是覆盖式同步。
+Đồng bộ đám mây hoạt động theo cơ chế ghi đè.
 
-上传：
+### Tải lên
 
-- 本地当前同步内容是最终结果。
-- 云端 BetterSave 同步路径中没有出现在本地同步内容里的文件会被删除。
-- 未变化文件会复用远端 Git blob，减少上传请求。
+- Kết quả trên đám mây phản ánh dữ liệu đồng bộ hiện có trên thiết bị.
+- Xóa các tệp thuộc phạm vi đồng bộ trên đám mây nếu chúng không có trong dữ liệu đồng bộ cục bộ.
+- Dùng lại Git blob từ xa cho các tệp không đổi để giảm số yêu cầu tải lên.
 
-下载：
+### Tải xuống
 
-- 云端当前同步内容是最终结果。
-- 本地没有出现在云端 manifest 中的同步文件会被删除。
-- 未变化文件保留在本地，不重复下载。
-- 本地 `config/cloudsave.json` 始终保留。
+- Kết quả trên thiết bị phản ánh dữ liệu đồng bộ hiện có trên đám mây.
+- Xóa tệp đồng bộ trên thiết bị nếu tệp không có trong danh mục từ xa.
+- Giữ các tệp không đổi trên thiết bị để tránh tải lại.
+- Luôn giữ `config/cloudsave.json` cục bộ.
 
-不做自动合并。冲突只通过时间和本地修改检测提示给用户。
+Mod không tự hợp nhất. Mod dùng thời điểm cập nhật và dấu hiệu thay đổi cục bộ để báo xung đột cho người dùng.
 
-## 云同步元数据
+## Siêu dữ liệu đồng bộ đám mây
 
-同步状态由两份文件维护：
+Hai tệp lưu trạng thái đồng bộ.
 
 ```text
-本地：betterSave/config/sync.json
-远端：meta/sync.json
+Cục bộ    betterSave/config/sync.json
+Từ xa     meta/sync.json
 ```
 
-`version` 是同步元数据格式版本，不是模组版本。
-
-当前格式为 `version: 2`：
+`version` là phiên bản định dạng siêu dữ liệu đồng bộ và độc lập với phiên bản mod. Định dạng hiện tại là `version: 2`.
 
 ```json
 {
@@ -596,279 +542,273 @@ metrics.js    响应式尺寸计算
 }
 ```
 
-字段说明：
+Ý nghĩa các trường
 
-- `version`：同步元数据格式版本。
-- `updatedAt`：云端同步内容更新时间，用于判断远端是否比本地同步基准新。
-- `localSyncedAt`：本地写入同步状态的时间，用于判断本地文件是否在上次同步后被修改。
-- `localDirtyAt`：本地专用变更标记，用于记录删除、重命名、清空目录等文件 mtime 扫描无法发现的本地变化；上传或下载成功后清空。
-- `deviceId`：本地设备 ID。
-- `deviceName`：设备名称，目前默认 `Mindustry`。
-- `fileCount`：同步数据文件数量，不包含 `meta/sync.json` 自身。
-- `files`：同步文件 manifest，只包含 `config/`、`saves/`、`players/` 下真正参与同步的文件。
-- `hash`：文件 SHA-256。
-- `size`：文件大小。
-- `blobSha`：Git blob SHA，用于上传时复用未变化文件。
+- `version` ghi phiên bản định dạng siêu dữ liệu đồng bộ.
+- `updatedAt` ghi thời điểm cập nhật dữ liệu đồng bộ trên đám mây để xác định bản từ xa có mới hơn mốc đồng bộ trên thiết bị hay không.
+- `localSyncedAt` ghi thời điểm thiết bị lưu trạng thái đồng bộ để xác định tệp cục bộ có bị sửa sau lần đồng bộ gần nhất hay không.
+- `localDirtyAt` đánh dấu thay đổi chỉ trên thiết bị như xóa, đổi tên hoặc dọn thư mục mà việc quét thời điểm sửa tệp (mtime) không phát hiện được. Sau khi tải lên hoặc tải xuống thành công, mod xóa giá trị này.
+- `deviceId` là ID thiết bị cục bộ.
+- `deviceName` là tên thiết bị, hiện mặc định là `Mindustry`.
+- `fileCount` là số tệp dữ liệu đồng bộ, không tính `meta/sync.json`.
+- `files` là danh mục các tệp thực sự đồng bộ trong `config/`, `saves/` và `players/`.
+- `hash` là SHA-256 của tệp.
+- `size` là kích thước tệp.
+- `blobSha` là SHA của Git blob, dùng lại khi tải lên tệp không đổi.
 
-兼容规则：
+Quy tắc tương thích
 
-- 远端没有 `meta/sync.json`：按空云端处理。
-- 远端是旧版 `version: 1` 或没有 `files`：下载走全量 fallback；上传成功后写入新版 `version: 2`。
-- 清空云端后，`meta/sync.json` 和同步数据路径会被删除；下一次上传无法复用 manifest，会全量上传同步数据。
-- `meta/sync.json` 自身不写入 `files` manifest，避免元数据描述自己导致 hash 不稳定。
+- Nếu từ xa thiếu `meta/sync.json`, coi đám mây chưa có dữ liệu.
+- Nếu từ xa dùng định dạng cũ `version: 1` hoặc thiếu `files`, khi tải xuống phải tải toàn bộ. Sau khi tải lên thành công, ghi siêu dữ liệu mới `version: 2`.
+- Khi xóa dữ liệu đám mây, mod xóa `meta/sync.json` và các đường dẫn dữ liệu đồng bộ. Lần tải lên tiếp theo phải gửi toàn bộ dữ liệu đồng bộ vì không còn danh mục để dùng lại.
+- Bỏ `meta/sync.json` khỏi danh mục `files` để tránh việc siêu dữ liệu tự mô tả làm mã băm thay đổi.
 
-## 冲突判断
+## Phát hiện xung đột
 
-上传前：
+### Trước khi tải lên
 
-- 如果远端 `updatedAt` 大于本地 `updatedAt`，提示“本地过期”。
-- 用户确认后可以强制上传，云端会被本地覆盖。
+- Nếu `updatedAt` từ xa mới hơn `updatedAt` cục bộ, báo bản trên thiết bị đã cũ.
+- Sau khi người dùng xác nhận, có thể tải lên cưỡng bức để ghi đè dữ liệu đám mây bằng dữ liệu cục bộ.
 
-下载前：
+### Trước khi tải xuống
 
-- 如果本地 `updatedAt` 大于远端 `updatedAt`，提示“云端过期”。
-- 如果本地同步文件在 `localSyncedAt` 后被修改，或 `localDirtyAt` 晚于 `localSyncedAt`，也提示“云端过期”。
-- 用户确认后可以强制下载，本地会被云端覆盖。
+- Nếu `updatedAt` cục bộ mới hơn `updatedAt` từ xa, báo bản trên đám mây đã cũ.
+- Cũng báo bản trên đám mây đã cũ nếu có tệp đồng bộ bị sửa sau `localSyncedAt` hoặc `localDirtyAt` muộn hơn `localSyncedAt`.
+- Sau khi người dùng xác nhận, có thể tải xuống cưỡng bức để ghi đè dữ liệu cục bộ bằng dữ liệu đám mây.
 
-启动时：
+### Khi khởi động
 
-- 后台读取远端 `meta/sync.json`，只有远端更新（`remoteTime > localBaseTime`）时才弹下载提示。
-- 一致或仅本地更新时不弹窗。
+- Luồng nền đọc `meta/sync.json` từ xa. Chỉ hỏi có tải xuống hay không nếu đám mây có cập nhật (`remoteTime > localBaseTime`).
+- Nếu hai bản đã đồng bộ hoặc chỉ bản cục bộ có cập nhật, bỏ qua hộp thoại.
 
-退出战役时：
+### Khi thoát chiến dịch
 
-- 同样先做云端检查，只有本地有更新（结论不是 `synced` / `localExpired`）时才弹上传提示。
-- 一致或仅云端更新时不弹窗。
+- Kiểm tra đám mây trước. Chỉ hỏi có tải lên hay không nếu thiết bị có cập nhật (kết quả khác `synced` và `localExpired`).
+- Nếu hai bản đã đồng bộ hoặc chỉ đám mây có cập nhật, bỏ qua hộp thoại.
 
-测试按钮结论：
+### Kết luận của nút Kiểm tra
 
-- `localExpired`：云端比本地同步基准新。
-- `remoteExpired`：本地比云端新，或本地检测到未上传修改。
-- `bothChanged`：云端比本地同步基准新，同时本地也检测到未上传修改。
-- `synced`：没有检测到任一侧更新。
+- `localExpired` nghĩa là bản đám mây mới hơn mốc đồng bộ trên thiết bị.
+- `remoteExpired` nghĩa là bản cục bộ mới hơn bản đám mây hoặc có thay đổi chưa tải lên.
+- `bothChanged` nghĩa là đám mây mới hơn mốc đồng bộ trên thiết bị và thiết bị có thay đổi chưa tải lên.
+- `synced` nghĩa là không phát hiện cập nhật ở bên nào.
 
-## 上传流程
+## Luồng tải lên
 
-1. UI 显示上传确认。
-2. 主线程显示 `loadfrag`，创建取消令牌。
-3. 后台线程执行冲突检查。
-4. 如果远端更新，回主线程提示“本地过期”。
-5. 用户确认后继续，主线程调用 `save.make('cloudsave').writeToSavePath()` 保存当前状态。
-6. 后台线程扫描本地同步目录。
-7. 上传前过滤：
-   - 跳过 `config/cloudsave.json`。
-   - 跳过 `config/sync.json`。
-   - 跳过 `config/editor.json`。
-   - 如果设置里关闭了 `syncSettings`，跳过 `config/options.json`。
-   - 清洗玩家 `.smsf` 中历史残留的 token 配置文件。
-8. 对清洗后的数据计算 SHA-256。
-9. 读取远端 `meta/sync.json`。
-10. 同路径 hash 一致且远端有 `blobSha` 时复用 blob。
-11. GitHub 只有新增或变化文件调用 `createBlob`；Gitee 只有新增或变化文件进入 commit actions。
-12. GitHub 每成功创建一个实际数据 blob 后回调上传进度；Gitee 在准备好本次 commit actions 后按变化数据文件回调上传进度。
-13. 生成新版 `meta/sync.json`。
-14. GitHub 创建完整 tree 和 commit，并用 GraphQL `updateRef` 将分支切到新 commit。
-15. Gitee 通过一次 `POST /commits` 提交 create/update/delete actions。
-17. 写入本地 `config/sync.json`。
-18. 更新云配置中的 `lastSaveTime`。
-19. 回主线程显示上传成功。
+1. UI hỏi xác nhận tải lên.
+2. Luồng chính hiển thị `loadfrag` và tạo token hủy.
+3. Luồng nền kiểm tra xung đột.
+4. Nếu đám mây có cập nhật, quay về luồng chính để báo bản trên thiết bị đã cũ.
+5. Khi người dùng xác nhận, luồng chính gọi `save.make('cloudsave').writeToSavePath()` để lưu trạng thái hiện tại.
+6. Luồng nền quét thư mục đồng bộ cục bộ.
+7. Lọc dữ liệu trước khi tải lên.
+   - Bỏ qua `config/cloudsave.json`.
+   - Bỏ qua `config/sync.json`.
+   - Bỏ qua `config/editor.json`.
+   - Bỏ qua `config/options.json` nếu đã tắt `syncSettings`.
+   - Loại bỏ cấu hình token còn sót từ các phiên bản cũ trong hồ sơ người chơi `.smsf`.
+8. Tính SHA-256 của dữ liệu đã lọc.
+9. Đọc `meta/sync.json` từ xa.
+10. Dùng lại blob nếu mã băm của tệp cùng đường dẫn trùng khớp và từ xa có `blobSha`.
+11. Với GitHub, chỉ gọi `createBlob` cho tệp mới hoặc đã thay đổi. Với Gitee, chỉ đưa các tệp mới hoặc đã thay đổi vào danh sách action của commit.
+12. GitHub báo tiến độ khi tạo xong mỗi blob dữ liệu thực. Gitee chuẩn bị xong các action của commit rồi báo tiến độ theo từng tệp dữ liệu đã thay đổi.
+13. Tạo `meta/sync.json` mới.
+14. Với GitHub, tạo tree đầy đủ và commit rồi dùng GraphQL `updateRef` để chuyển nhánh sang commit mới.
+15. Với Gitee, gửi các action create/update/delete trong một lần gọi `POST /commits`.
+16. Ghi `config/sync.json` cục bộ.
+17. Cập nhật `lastSaveTime` trong cấu hình đám mây.
+18. Quay về luồng chính để báo tải lên thành công.
 
-上传进度规则：
+Quy tắc tính tiến độ tải lên
 
-- 总数只统计本次需要传输或提交变化的同步数据文件。
-- 复用 blob 的文件不计入总数。
-- `meta/sync.json` 不计入用户可见进度。
-- 如果总数为 0，加载文字不显示 `0/0`，只显示上传状态；tree/commit/updateRef 或 Gitee 提交阶段仍可能执行。
+- Tổng số chỉ tính tệp dữ liệu đồng bộ cần truyền hoặc đưa thay đổi vào commit lần này.
+- Bỏ qua các tệp dùng lại blob.
+- Bỏ `meta/sync.json` khỏi tiến độ hiển thị.
+- Nếu tổng bằng 0, chỉ hiện trạng thái tải lên và bỏ bộ đếm `0/0`. Các bước tree, commit, updateRef hoặc gửi commit Gitee vẫn có thể chạy.
 
-## 下载流程
+## Luồng tải xuống
 
-1. UI 显示下载确认。
-2. 主线程显示 `loadfrag`，创建取消令牌。
-3. 后台线程读取远端 meta 并检查本地状态。
-4. 如果本地更新，回主线程提示“云端过期”。
-5. 用户确认后继续，后台线程读取远端 tree 和 `meta/sync.json`。
-6. 重新计算本地实际同步文件 manifest。
-7. 如果远端是新版 manifest：
-   - 只下载远端新增或 hash 不同的文件。
-   - hash 相同的本地文件保留。
-8. 如果远端是旧版或缺失 manifest：
-   - 退回全量下载。
-9. 每成功下载一个实际数据 blob，回调下载进度。
-10. 主线程关闭当前地图。
-11. 主线程替换下载到的文件。
-12. 主线程删除远端 manifest 中不存在的本地同步文件。
-13. 保留本地 `config/cloudsave.json`。
-14. 写入本地 `config/sync.json`。
-15. 调用 `control.reloadSave()` 重载游戏状态。
-16. 回主线程显示下载成功。
+1. UI hỏi xác nhận tải xuống.
+2. Luồng chính hiển thị `loadfrag` và tạo token hủy.
+3. Luồng nền đọc siêu dữ liệu từ xa và kiểm tra trạng thái cục bộ.
+4. Nếu thiết bị có cập nhật, quay về luồng chính để báo bản trên đám mây đã cũ.
+5. Khi người dùng xác nhận, luồng nền đọc tree và `meta/sync.json` từ xa.
+6. Tính lại danh mục của các tệp thực tế thuộc phạm vi đồng bộ trên thiết bị.
+7. Nếu danh mục từ xa dùng định dạng mới:
+   - Chỉ tải tệp mới trên đám mây hoặc tệp có mã băm khác.
+   - Giữ các tệp cục bộ có cùng mã băm.
+8. Nếu danh mục từ xa cũ hoặc thiếu, tải toàn bộ.
+9. Báo tiến độ sau mỗi lần tải thành công một blob dữ liệu thực.
+10. Luồng chính đóng bản đồ hiện tại.
+11. Luồng chính thay thế tệp cục bộ bằng tệp đã tải xuống.
+12. Luồng chính xóa các tệp đồng bộ cục bộ không có trong danh mục từ xa.
+13. Giữ `config/cloudsave.json` cục bộ.
+14. Ghi `config/sync.json` cục bộ.
+15. Gọi `control.reloadSave()` để nạp lại trạng thái game.
+16. Quay về luồng chính để báo tải xuống thành công.
 
-下载进度规则：
+Quy tắc tính tiến độ tải xuống
 
-- 新版 manifest 下，总数是 changed paths 数。
-- 旧版 fallback 下，总数是远端 tree 中同步数据文件数。
-- `meta/sync.json` 不下载为普通文件，也不计入进度。
-- 如果没有需要下载的文件，加载文字不显示 `0/0`，只执行本地删除/元数据写入/重载。
+- Với danh mục mới, tổng là số đường dẫn có thay đổi.
+- Với chế độ tương thích cũ, tổng là số tệp dữ liệu đồng bộ trong tree từ xa.
+- Xử lý riêng `meta/sync.json` và bỏ tệp khỏi bộ đếm tiến độ.
+- Nếu không có tệp cần tải, bỏ bộ đếm `0/0`. Chỉ thực hiện xóa tệp cục bộ, ghi siêu dữ liệu và nạp lại.
 
-## 清空云端流程
+## Luồng xóa dữ liệu đám mây
 
-清空云端会删除 BetterSave 管理的云端路径：`config/`、`saves/`、`players/` 和 `meta/sync.json`。仓库中的其他文件会保留。
+Mod xóa các đường dẫn thuộc phạm vi quản lý của BetterSave trên đám mây gồm `config/`, `saves/`, `players/` và `meta/sync.json`. Các tệp khác trong kho được giữ lại.
 
-注意：
+- Cấu hình cục bộ vẫn được giữ sau khi xóa dữ liệu đám mây.
+- `meta/sync.json` không còn trên đám mây sau khi xóa.
+- Lần tải lên tiếp theo sẽ gửi toàn bộ dữ liệu vì không còn danh mục để dùng lại.
 
-- 清空云端不会删除本地配置。
-- 清空后远端没有 `meta/sync.json`。
-- 下一次上传会全量上传，因为没有可复用的 manifest。
+## Cơ chế hủy
 
-## 取消模型
+Kiểm tra, tải lên và tải xuống đều dùng `Vars.ui.loadfrag` có sẵn của Mindustry.
 
-测试、上传、下载都使用 Mindustry 原生 `Vars.ui.loadfrag`。
+### Quy tắc chung
 
-通用规则：
+- Phải gọi `Vars.ui.loadfrag.show(text)` trước rồi gọi `Vars.ui.loadfrag.setButton(...)`.
+- `show(text)` đặt lại màn hình tải và ẩn nút tích hợp.
+- Nếu gọi lại `show(text)` để cập nhật tiến độ, phải gọi lại `setButton(...)` ngay sau đó.
+- Tránh đặt thêm `BaseDialog` lên màn hình tải.
 
-- 必须先 `Vars.ui.loadfrag.show(text)`，再 `Vars.ui.loadfrag.setButton(...)`。
-- `show(text)` 会重置加载层并隐藏内置按钮。
-- 如果更新进度时再次调用 `show(text)`，必须马上重新 `setButton(...)`。
-- 不要创建额外 `BaseDialog` 叠在加载层上。
+### Hủy kiểm tra
 
-测试取消：
+- Chỉ kết thúc việc chờ trên UI. Yêu cầu HTTP đã gửi vẫn tiếp tục chạy.
+- `ui/cloudActions.js` dùng `testLoadingId` và `cancelled` để bỏ qua callback hết hiệu lực.
 
-- 只取消当前 UI 等待，不中断已发出的 HTTP 请求。
-- `ui/cloudActions.js` 使用 `testLoadingId` 和 `cancelled` 忽略过期回调。
+### Hủy tải lên hoặc tải xuống
 
-上传/下载取消：
+- Dùng `cloud.createCancelToken()`.
+- Khi người dùng bấm Hủy, UI đặt trạng thái đã hủy trên token và hiện «Đang hủy đồng bộ».
+- Luồng nền gọi `throwIfCancelled()` ở các thời điểm có thể dừng an toàn.
+- Kiểm tra xem đã hủy hay chưa vào các thời điểm sau.
+  - Trước và sau khi lưu `cloudsave` cục bộ.
+  - Trước và sau khi quét tệp cục bộ.
+  - Trước và sau khi tạo từng blob.
+  - Trước khi tạo tree/commit.
+  - Trước GitHub `updateRef`.
+  - Trước Gitee `POST /commits`.
+  - Trước khi đọc tree từ xa.
+  - Trước và sau khi tải từng blob.
+  - Trước khi đóng bản đồ.
+  - Trước khi thay thế tệp cục bộ.
+- Khi GitHub `updateRef` hoặc Gitee `POST /commits` thành công, đám mây đã chuyển sang commit mới. Nếu hủy sau đó, thao tác tải lên vẫn được coi là thành công.
 
-- 使用 `cloud.createCancelToken()`。
-- UI 点击取消后设置 token，并显示“正在取消云同步”。
-- 后台线程在安全边界调用 `throwIfCancelled()`。
-- 取消检查边界包括：
-  - 保存本地 `cloudsave` 前后。
-  - 扫描本地文件前后。
-  - 每次创建 blob 前后。
-  - 创建 tree/commit 前。
-  - GitHub `updateRef` 前。
-  - Gitee `POST /commits` 前。
-  - 读取远端 tree 前。
-  - 每次下载 blob 前后。
-  - 关闭地图前。
-  - 替换本地文件前。
-- 上传一旦 GitHub `updateRef` 成功或 Gitee `POST /commits` 成功，云端已经切到新 commit，之后不再把取消视为失败。
+## Cách báo tiến độ
 
-## 进度模型
+Tải lên và tải xuống báo tiến độ qua callback `options.onProgress`.
 
-上传和下载通过 `options.onProgress` 回调报告进度。
+`cloud/sync.js` đảm nhiệm các việc sau.
 
-`cloud/sync.js` 负责：
+- Tính tổng số tệp cần truyền.
+- Gửi tiến độ từ luồng nền về luồng chính bằng `Core.app.post`.
+- Bỏ qua tiến độ hết hiệu lực sau khi hủy.
 
-- 计算总数。
-- 将后台线程进度通过 `Core.app.post` 投递到主线程。
-- 忽略取消后的过期进度。
+`cloud/providers/github.js` cập nhật bộ đếm như sau.
 
-`cloud/providers/github.js` 负责：
+- Khi tải lên, tăng sau khi `createBlob` thành công cho blob thực sự cần tạo.
+- Khi tải xuống, tăng sau khi tải xong từng blob.
 
-- 上传时在实际 `createBlob` 成功后递增。
-- 下载时在实际 blob 下载完成后递增。
+`cloud/providers/gitee.js` cập nhật bộ đếm như sau.
 
-`cloud/providers/gitee.js` 负责：
+- Khi tải lên, sau khi chuẩn bị các action cho commit, tăng theo từng tệp dữ liệu mới hoặc đã thay đổi.
+- Khi tải xuống, tăng sau khi tải xong từng blob.
 
-- 上传时在准备本次 commit actions 后按新增或变化数据文件递增。
-- 下载时在实际 blob 下载完成后递增。
+UI hiển thị tiến độ trong dòng chữ của `loadfrag` và thiết lập lại nút Hủy sau mỗi lần cập nhật.
 
-UI 负责：
-
-- 将进度显示到 `loadfrag` 文本。
-- 每次刷新进度后重新设置取消按钮。
-
-显示示例：
+Ví dụ hiển thị
 
 ```text
-正在上传到云存档 1/3
-正在从云存档下载 1/3
+Đang tải bản lưu lên đám mây 1/3
+Đang tải bản lưu từ đám mây về 1/3
 Uploading to cloud 1/3
 Downloading from cloud 1/3
 ```
 
-## 敏感配置和安全边界
+## Cấu hình nhạy cảm và giới hạn an toàn
 
-云存档 token 存在：
+Token lưu trữ đám mây nằm trong tệp sau.
 
 ```text
 betterSave/config/cloudsave.json
 ```
 
-必须保证：
+Yêu cầu bảo vệ dữ liệu
 
-- 不上传 `config/cloudsave.json`。
-- 不上传 `config/sync.json`。
-- 不上传 `config/editor.json`。
-- `config/options.json` 默认上传；关闭 `syncSettings` 后不上传。
-- 玩家 `.smsf` 上传前必须清理历史残留的 `../bettersave/config/cloudsave.json`。
-- 下载替换本地配置时必须保留本机 `config/cloudsave.json`。
-- 远端路径写入本地前必须检查，拒绝包含 `..` 或绝对路径的远端路径。
+- Loại `config/cloudsave.json` khỏi dữ liệu tải lên.
+- Loại `config/sync.json` khỏi dữ liệu tải lên.
+- Loại `config/editor.json` khỏi dữ liệu tải lên.
+- Mặc định tải lên `config/options.json`. Bỏ qua tệp khi tắt `syncSettings`.
+- Trước khi tải hồ sơ người chơi `.smsf` lên, lọc bỏ `../bettersave/config/cloudsave.json` còn sót từ các phiên bản cũ.
+- Khi tải xuống thay thế cấu hình cục bộ, giữ `config/cloudsave.json` của thiết bị.
+- Kiểm tra đường dẫn từ xa trước khi ghi cục bộ. Từ chối đường dẫn chứa `..` hoặc đường dẫn tuyệt đối.
 
-如果 GitHub 返回 `422 Secret detected in content`，说明仍有疑似 token 内容进入上传文件，需要优先检查玩家档案和本地快照逻辑。
+Nếu GitHub trả lỗi `422 Secret detected in content`, có thể dữ liệu nghi là token đã lọt vào tệp tải lên. Ưu tiên kiểm tra hồ sơ người chơi và logic tạo ảnh chụp dữ liệu cục bộ.
 
-## UI 入口
+## Điểm vào trên UI
 
-Mindustry 设置菜单：
+Trong menu cài đặt Mindustry, mở mục sau.
 
 ```text
-设置 -> 存档
+Cài đặt -> Bản lưu
 ```
 
-包含（按钮顺序）：
+Các nút xuất hiện theo thứ tự sau.
 
-- 快速存档 / 快速读档 / 上传 / 下载（快捷操作）
-- 存档管理
-- 云存档选项
-- 多玩家
-- 设置
-- 关于
+- Lưu nhanh / Tải nhanh / Tải lên / Tải xuống (thao tác nhanh)
+- Quản lý bản lưu
+- Cài đặt lưu trữ đám mây
+- Hồ sơ người chơi
+- Cài đặt
+- Giới thiệu
 
-云同步也可能在以下时机被触发（两处都先做云端检查，一致时不弹窗）：
+Mod cũng có thể kích hoạt đồng bộ ở hai thời điểm sau. Cả hai đều kiểm tra đám mây trước và bỏ qua hộp thoại nếu hai bản đã đồng bộ.
 
-- 游戏启动后，仅当云端更新时提示下载。
-- 战役退出后，仅当本地更新时提示上传。
+- Sau khi khởi động game, chỉ hỏi có tải xuống hay không nếu đám mây có cập nhật.
+- Sau khi thoát chiến dịch, chỉ hỏi có tải lên hay không nếu thiết bị có cập nhật.
 
-## 线程边界
+## Phân chia công việc giữa các luồng
 
-主线程：
+Luồng chính xử lý các việc sau.
 
-- UI 显示和提示。
-- 用户确认窗口。
-- `save.make('cloudsave').writeToSavePath()` 的当前状态保存阶段。
-- 关闭当前地图。
-- 替换本地文件。
-- `control.reloadSave()`。
+- Hiển thị UI và thông báo.
+- Hiển thị hộp thoại xác nhận.
+- Lưu trạng thái game hiện tại trong `save.make('cloudsave').writeToSavePath()`.
+- Đóng bản đồ hiện tại.
+- Thay thế tệp cục bộ.
+- Gọi `control.reloadSave()`.
 
-后台线程：
+Luồng nền xử lý các việc sau.
 
-- GitHub/Gitee HTTP 请求。
-- 读取远端 tree/blob/meta。
-- 创建 blob/tree/commit/updateRef，或 Gitee commit actions。
-- 扫描本地同步文件。
-- 清洗玩家 `.smsf`。
-- 计算 SHA-256。
+- Gửi yêu cầu HTTP tới GitHub hoặc Gitee.
+- Đọc tree, blob và siêu dữ liệu từ xa.
+- Tạo blob, tree và commit rồi gọi updateRef, hoặc chuẩn bị và gửi action của commit Gitee.
+- Quét tệp đồng bộ cục bộ.
+- Lọc hồ sơ người chơi `.smsf`.
+- Tính SHA-256.
 
-所有后台回调都必须通过 `Core.app.post` 回主线程后再操作 UI。
+Mọi callback từ luồng nền phải quay về luồng chính qua `Core.app.post` trước khi thao tác với UI.
 
-## 运行时验证
+## Kiểm tra khi chạy
 
-语法检查：
+Kiểm tra cú pháp
 
 ```powershell
 Get-ChildItem -Path scripts -Recurse -Filter *.js | ForEach-Object { node --check $_.FullName }
 ```
 
-旧引用检查：
+Kiểm tra tham chiếu cũ
 
 ```powershell
 rg "bettersave/core/cloud" scripts
 rg "cloud\.writeSave|cloud\.getSave|cloud\.removeSave|cloud\.test\(" scripts
 ```
 
-预期不应有输出。
+Kết quả dự kiến là không có đầu ra.
 
-提交前建议：
+Nên chạy các lệnh sau trước khi commit.
 
 ```powershell
 git diff --stat
@@ -876,36 +816,36 @@ git diff --name-only
 git diff --check
 ```
 
-手动验证建议：
+### Kiểm tra thủ công
 
-1. 配置 GitHub 或 Gitee token、owner、repo、branch，并确认 provider 选择正确。
-2. 点击测试，确认能显示本地/云端时间、设备和结论。
-3. 第一次上传，确认仓库出现 `config/`、`saves/`、`players/`、`meta/sync.json`。
-4. 确认仓库中没有 `config/cloudsave.json`。
-5. 确认 `meta/sync.json` 为 `version: 2`，且包含 `files` manifest。
-6. 第二次不修改文件直接上传，确认不会逐个重新上传所有数据文件。
-7. 修改一个备份后上传，确认只显示少量上传进度。
-8. 在另一个环境首次下载，确认可以恢复本地状态。
-9. 第二次不修改文件下载，确认不会重复下载全部 blob。
-10. 清空云端后再次上传，确认能全量上传，不再出现空 tree 读取失败，且仓库非同步文件不会被删除。
-11. 上传和下载过程中点击取消，确认加载层关闭或显示取消中，并且旧回调不会再弹成功/失败。
+1. Điền token, owner, repo và branch của GitHub hoặc Gitee. Xác nhận đã chọn đúng nhà cung cấp.
+2. Bấm Kiểm tra và xác nhận UI hiển thị thời điểm cục bộ và đám mây, thiết bị và kết luận.
+3. Tải lên lần đầu. Kiểm tra kho có `config/`, `saves/`, `players/` và `meta/sync.json`.
+4. Xác nhận kho không có `config/cloudsave.json`.
+5. Xác nhận `meta/sync.json` có `version: 2` và danh mục `files`.
+6. Tải lên lần hai mà không sửa tệp. Xác nhận mod không tải lại từng tệp dữ liệu.
+7. Sửa một bản sao lưu rồi tải lên. Xác nhận chỉ có ít tệp được tính vào tiến độ tải lên.
+8. Thử tải xuống lần đầu trong môi trường khác. Xác nhận có thể khôi phục trạng thái cục bộ.
+9. Tải xuống lần hai mà không sửa tệp. Xác nhận mod không tải lại toàn bộ blob.
+10. Xóa dữ liệu đám mây rồi tải lên lại. Xác nhận tải được toàn bộ, không còn lỗi đọc tree rỗng và các tệp ngoài phạm vi đồng bộ vẫn còn trong kho.
+11. Bấm Hủy khi đang tải lên và khi đang tải xuống. Xác nhận màn hình tải đóng hoặc hiện trạng thái đang hủy và callback cũ không hiện thông báo thành công hay thất bại.
 
-## 已知约束
+## Giới hạn đã biết
 
-- 云同步支持 GitHub 和 Gitee，但两者底层写入方式不同，Gitee 提交阶段不能提供真实逐文件网络进度。
-- 同步是覆盖式，不做自动合并。
-- 第一次同步、清空云端后的下一次上传、旧版 meta fallback 都需要全量传输。
-- 上传和下载进度只统计实际传输文件，不统计 tree/commit/updateRef 阶段。
-- 手机端由于网络、HTTPS、Base64、JSON、Rhino 和文件 IO 开销，仍可能比电脑慢。
-- Windows 工作区可能出现 `LF will be replaced by CRLF` 提示，提交前以实际 diff 为准。
+- GitHub và Gitee dùng cách ghi dữ liệu khác nhau. Gitee không thể báo tiến độ truyền mạng của từng tệp khi gửi commit.
+- Đồng bộ luôn ghi đè. Mod không tự hợp nhất dữ liệu.
+- Lần đồng bộ đầu tiên, lần tải lên sau khi xóa dữ liệu đám mây và chế độ tương thích với siêu dữ liệu cũ đều phải truyền toàn bộ.
+- Tiến độ tải lên và tải xuống chỉ tính các tệp thực sự truyền. Các giai đoạn tree, commit và updateRef nằm ngoài bộ đếm.
+- Điện thoại có thể chậm hơn máy tính do chi phí xử lý mạng, HTTPS, Base64, JSON, Rhino và thao tác đọc ghi tệp.
+- Trên Windows, cây làm việc có thể hiện `LF will be replaced by CRLF`. Khi commit, căn cứ vào diff thực tế.
 
-## 后续演进建议
+## Đề xuất phát triển tiếp
 
-分层已经落地，依赖方向为 `main.js → ui → cloud → archive/player/game → store → platform`，下层不允许 require 上层。后续建议：
+Dự án đã chia tầng theo chiều `main.js → ui → cloud → archive/player/game → store → platform`. Tầng dưới không được nạp mô-đun ở tầng trên. Có thể tiếp tục như sau.
 
-1. 给同步状态增加更清晰的设备名称设置。
-2. 增加更细粒度的错误提示和 GitHub/Gitee API 错误解释。
-3. 如果未来支持其他 Git 服务，在 `cloud/providers/` 下新增一个实现，`providers/index.js` 分发即可。
-4. 如继续扩展 UI，可为对话框引入 `create()` 工厂，彻底去掉模块级单例 `init()`。
+1. Thêm tùy chọn tên thiết bị rõ ràng hơn cho trạng thái đồng bộ.
+2. Thêm thông báo lỗi chi tiết hơn và giải thích cụ thể các lỗi API GitHub, Gitee.
+3. Nếu sau này hỗ trợ dịch vụ Git khác, thêm phần triển khai trong `cloud/providers/` rồi khai báo cách chọn trong `providers/index.js`.
+4. Nếu mở rộng UI, có thể thêm hàm tạo `create()` cho các hộp thoại để bỏ `init()` dùng chung ở cấp mô-đun.
 
-重构建议小步提交。涉及云同步、存档替换、token 过滤的改动，每一步都应进游戏验证上传和下载。
+Nên chia tái cấu trúc thành các commit nhỏ. Với thay đổi về đồng bộ đám mây, thay thế bản lưu hoặc lọc token, hãy kiểm tra tải lên và tải xuống trong game sau mỗi bước.
